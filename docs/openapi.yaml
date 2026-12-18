@@ -1,0 +1,477 @@
+openapi: 3.0.3
+info:
+  title: DataShare API
+  version: 1.0.0
+  description: |
+    API entre le front React et le back ASP.NET Core.
+    - JSON en camelCase, dates en UTC, tailles en octets.
+    - Routes protégées : `Authorization: Bearer <JWT>`.
+    - 401 = problème de compte. 403 = mauvais mot de passe de fichier (on ne déconnecte pas).
+    - Le front lit `code` dans les erreurs, pas `message`.
+
+servers:
+  - url: /api/v1
+
+tags:
+  - name: Auth
+  - name: Fichiers
+  - name: Liens
+
+paths:
+  # ---------- Auth ----------
+
+  /auth/register:
+    post:
+      tags: [Auth]
+      operationId: register
+      summary: Créer un compte (US03)
+      security: [] # publique
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RegisterRequest' }
+      responses:
+        '201':
+          description: Compte créé (pas de JWT, il faut se connecter ensuite)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/User' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '409': { $ref: '#/components/responses/EmailAlreadyUsed' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+
+  /auth/login:
+    post:
+      tags: [Auth]
+      operationId: login
+      summary: Se connecter (US04)
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LoginRequest' }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LoginResponse' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/InvalidCredentials' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+
+  # ---------- Fichiers (connecté) ----------
+
+  /files:
+    post:
+      tags: [Fichiers]
+      operationId: uploadFile
+      summary: Déposer un fichier (US01)
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema: { $ref: '#/components/schemas/UploadRequest' }
+            encoding:
+              tags: { style: form, explode: true } # un champ "tags" par tag
+      responses:
+        '201':
+          description: Fichier déposé
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/File' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '413': { $ref: '#/components/responses/FileTooLarge' }
+        '415': { $ref: '#/components/responses/FileTypeForbidden' }
+
+    get:
+      tags: [Fichiers]
+      operationId: listFiles
+      summary: Historique de mes fichiers (US05)
+      description: Du plus récent au plus ancien. Pas de pagination (7 jours max par fichier).
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [valid, expired, all]
+            default: valid
+        - name: tag
+          in: query
+          schema: { $ref: '#/components/schemas/Tag' }
+      responses:
+        '200':
+          description: OK (liste vide possible)
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/File' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /files/{fileId}:
+    delete:
+      tags: [Fichiers]
+      operationId: deleteFile
+      summary: Supprimer un fichier (US06)
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: fileId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '204': { description: Supprimé }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/FileNotFound' }
+
+  /files/anonymous:
+    post:
+      tags: [Fichiers]
+      operationId: uploadAnonymousFile
+      summary: Déposer sans compte (US07, optionnel)
+      x-scope: optionnel # pas encore développé
+      security: []
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema: { $ref: '#/components/schemas/AnonymousUploadRequest' }
+      responses:
+        '201':
+          description: Fichier déposé
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/File' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '403': { $ref: '#/components/responses/AnonymousOnly' }
+        '413': { $ref: '#/components/responses/FileTooLarge' }
+        '415': { $ref: '#/components/responses/FileTypeForbidden' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+
+  # ---------- Liens (public) ----------
+
+  /links/{token}:
+    parameters:
+      - $ref: '#/components/parameters/LinkToken'
+    get:
+      tags: [Liens]
+      operationId: getLinkMetadata
+      summary: Infos du fichier avant téléchargement (US02)
+      security: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LinkMetadata' }
+        '404': { $ref: '#/components/responses/LinkNotFound' }
+        '410': { $ref: '#/components/responses/LinkExpired' }
+
+  /links/{token}/access:
+    parameters:
+      - $ref: '#/components/parameters/LinkToken'
+    post:
+      tags: [Liens]
+      operationId: unlockLink
+      summary: Mot de passe du fichier -> ticket de 5 min (US09)
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [password]
+              properties:
+                password: { $ref: '#/components/schemas/FilePassword' }
+      responses:
+        '200':
+          description: Mot de passe correct
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DownloadTicket' }
+        '400': { $ref: '#/components/responses/PasswordNotRequired' }
+        '403': { $ref: '#/components/responses/InvalidFilePassword' }
+        '404': { $ref: '#/components/responses/LinkNotFound' }
+        '410': { $ref: '#/components/responses/LinkExpired' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+
+  /links/{token}/content:
+    parameters:
+      - $ref: '#/components/parameters/LinkToken'
+    get:
+      tags: [Liens]
+      operationId: downloadFile
+      summary: Télécharger le fichier (US02)
+      security: []
+      parameters:
+        - name: ticket
+          in: query
+          description: Obligatoire si le fichier a un mot de passe
+          schema: { type: string }
+      responses:
+        '200':
+          description: Le fichier (en flux)
+          headers:
+            Content-Disposition:
+              schema: { type: string }
+              example: "attachment; filename*=UTF-8''devis%20ao%C3%BBt.pdf"
+            Content-Length:
+              schema: { type: integer, format: int64 }
+            X-Content-Type-Options:
+              schema: { type: string, enum: [nosniff] }
+          content:
+            application/octet-stream:
+              schema: { type: string, format: binary }
+        '403': { $ref: '#/components/responses/DownloadTicketRequired' }
+        '404': { $ref: '#/components/responses/LinkNotFound' }
+        '410': { $ref: '#/components/responses/LinkExpired' }
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  parameters:
+    LinkToken:
+      name: token
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/Token' }
+
+  schemas:
+    # ----- petits types réutilisés -----
+    Token:
+      type: string
+      pattern: '^[A-Za-z0-9_-]{43}$' # 32 octets aléatoires en base64url
+      example: Zk3vQ8sT1xW6yB9nC4mR7pL2hJ5gF0dA_eU-iO3aSbK
+    Tag:
+      type: string
+      minLength: 1
+      maxLength: 30
+      example: client
+    FilePassword:
+      type: string
+      format: password
+      minLength: 6
+      maxLength: 128
+    ExpiresInDays:
+      type: integer
+      minimum: 1
+      maximum: 7
+      default: 7
+
+    # ----- Auth -----
+    RegisterRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email: { type: string, format: email, maxLength: 254, example: lea@mail.fr }
+        password: { type: string, format: password, minLength: 8, maxLength: 128 }
+    LoginRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email: { type: string, format: email, example: lea@mail.fr }
+        password: { type: string, format: password }
+    LoginResponse:
+      type: object
+      required: [accessToken, expiresIn, user]
+      properties:
+        accessToken: { type: string } # le JWT
+        expiresIn: { type: integer, example: 3600 } # secondes
+        user: { $ref: '#/components/schemas/User' }
+    User:
+      type: object
+      required: [id, email, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        email: { type: string, format: email }
+        createdAt: { type: string, format: date-time }
+
+    # ----- Fichiers -----
+    UploadRequest:
+      type: object
+      required: [file]
+      properties:
+        file: { type: string, format: binary } # 1 Go max, pas d'exécutable
+        expiresInDays: { $ref: '#/components/schemas/ExpiresInDays' }
+        password: { $ref: '#/components/schemas/FilePassword' }
+        tags:
+          type: array
+          uniqueItems: true
+          items: { $ref: '#/components/schemas/Tag' }
+    AnonymousUploadRequest:
+      type: object
+      required: [file]
+      properties:
+        file: { type: string, format: binary }
+        expiresInDays: { $ref: '#/components/schemas/ExpiresInDays' }
+        password: { $ref: '#/components/schemas/FilePassword' }
+    File:
+      type: object
+      required: [id, name, mimeType, size, createdAt, expiresAt, status, passwordProtected, tags, shareUrl]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string, maxLength: 255, example: devis.pdf }
+        mimeType: { type: string, example: application/pdf }
+        size: { type: integer, format: int64, example: 248311 }
+        createdAt: { type: string, format: date-time }
+        expiresAt: { type: string, format: date-time }
+        status: { type: string, enum: [valid, expired] } # calculé avec expiresAt
+        passwordProtected: { type: boolean }
+        tags:
+          type: array
+          items: { $ref: '#/components/schemas/Tag' }
+        shareUrl: { type: string, format: uri, example: https://datashare.example/d/Zk3vQ8sT1xW6yB9nC4mR7pL2hJ5gF0dA_eU-iO3aSbK }
+
+    # ----- Liens (ce que voit le destinataire) -----
+    LinkMetadata:
+      type: object
+      required: [name, mimeType, size, expiresAt, passwordProtected]
+      properties:
+        name: { type: string, example: devis.pdf }
+        mimeType: { type: string, example: application/pdf }
+        size: { type: integer, format: int64, example: 248311 }
+        expiresAt: { type: string, format: date-time }
+        passwordProtected: { type: boolean }
+    DownloadTicket:
+      type: object
+      required: [ticket, expiresIn]
+      properties:
+        ticket: { type: string }
+        expiresIn: { type: integer, example: 300 } # secondes
+
+    # ----- Erreur (même forme partout) -----
+    Error:
+      type: object
+      required: [statusCode, code, message]
+      properties:
+        statusCode: { type: integer, example: 400 }
+        code:
+          type: string
+          enum:
+            - VALIDATION_ERROR
+            - EMAIL_ALREADY_USED
+            - INVALID_CREDENTIALS
+            - UNAUTHORIZED
+            - ANONYMOUS_ONLY
+            - FILE_NOT_FOUND
+            - FILE_TOO_LARGE
+            - FILE_TYPE_FORBIDDEN
+            - LINK_NOT_FOUND
+            - LINK_EXPIRED
+            - PASSWORD_NOT_REQUIRED
+            - INVALID_FILE_PASSWORD
+            - DOWNLOAD_TICKET_REQUIRED
+            - TOO_MANY_REQUESTS
+            - INTERNAL_ERROR # toute route peut renvoyer 500
+        message: { type: string } # en français, pour l'affichage
+        details: # seulement pour VALIDATION_ERROR
+          type: array
+          items:
+            type: object
+            required: [field, message]
+            properties:
+              field: { type: string }
+              message: { type: string }
+
+  # Les réponses d'erreur, écrites une seule fois
+  responses:
+    ValidationError:
+      description: Données invalides
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example: { statusCode: 400, code: VALIDATION_ERROR, message: Certains champs sont invalides., details: [{ field: password, message: 6 caractères minimum. }] }
+    Unauthorized:
+      description: JWT absent ou expiré
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example: { statusCode: 401, code: UNAUTHORIZED, message: Veuillez vous reconnecter. }
+    InvalidCredentials:
+      description: Email ou mot de passe faux
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example: { statusCode: 401, code: INVALID_CREDENTIALS, message: Email ou mot de passe incorrect. }
+    EmailAlreadyUsed:
+      description: Email déjà pris
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example: { statusCode: 409, code: EMAIL_ALREADY_USED, message: Un compte existe déjà avec cette adresse email. }
+    AnonymousOnly:
+      description: Réservé aux visiteurs non connectés
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example: { statusCode: 403, code: ANONYMOUS_ONLY, message: Utilisez le dépôt avec compte. }
+    FileNotFound:
+      description: Fichier absent ou à quelqu'un d'autre
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example: { statusCode: 404, code: FILE_NOT_FOUND, message: Fichier introuvable. }
+    FileTooLarge:
+      description: Plus de 1 Go
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example: { statusCode: 413, code: FILE_TOO_LARGE, message: Le fichier dépasse 1 Go. }
+    FileTypeForbidden:
+      description: Extension interdite (.exe, .bat…)
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example: { statusCode: 415, code: FILE_TYPE_FORBIDDEN, message: Ce type de fichier n'est pas autorisé. }
+    LinkNotFound:
+      description: Lien inconnu ou fichier supprimé
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example: { statusCode: 404, code: LINK_NOT_FOUND, message: Ce lien est invalide ou n'existe plus. }
+    LinkExpired:
+      description: Lien expiré
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example: { statusCode: 410, code: LINK_EXPIRED, message: Ce lien a expiré. }
+    PasswordNotRequired:
+      description: Données invalides, ou fichier sans mot de passe
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example: { statusCode: 400, code: PASSWORD_NOT_REQUIRED, message: Ce fichier n'est pas protégé par mot de passe. }
+    InvalidFilePassword:
+      description: Mauvais mot de passe de fichier
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example: { statusCode: 403, code: INVALID_FILE_PASSWORD, message: Mot de passe incorrect. }
+    DownloadTicketRequired:
+      description: Ticket absent ou expiré
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example: { statusCode: 403, code: DOWNLOAD_TICKET_REQUIRED, message: Saisissez le mot de passe du fichier. }
+    TooManyRequests:
+      description: Trop de tentatives
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example: { statusCode: 429, code: TOO_MANY_REQUESTS, message: Trop de tentatives. Réessayez dans une minute. }

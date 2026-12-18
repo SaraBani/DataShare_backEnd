@@ -1,0 +1,66 @@
+# Essais de l'API, à lancer ligne par ligne dans Visual Studio, Rider
+# ou VS Code (extension « REST Client »). L'API doit être démarrée.
+@api = http://localhost:5000/api/v1
+
+### 1. Créer un compte (réponse attendue : 201)
+POST {{api}}/auth/register
+Content-Type: application/json
+
+{ "email": "lea@example.com", "password": "motdepasse123" }
+
+### 2. Se connecter (200). Copiez la valeur de « accessToken ».
+POST {{api}}/auth/login
+Content-Type: application/json
+
+{ "email": "lea@example.com", "password": "motdepasse123" }
+
+### 3. Collez le token ici
+@jwt = COLLER_ICI
+
+### 4. Déposer un fichier protégé (201). Copiez la fin de « shareUrl », après /d/
+POST {{api}}/files
+Authorization: Bearer {{jwt}}
+Content-Type: multipart/form-data; boundary=LIMITE
+
+--LIMITE
+Content-Disposition: form-data; name="expiresInDays"
+
+3
+--LIMITE
+Content-Disposition: form-data; name="password"
+
+secret1
+--LIMITE
+Content-Disposition: form-data; name="tags"
+
+client
+--LIMITE
+Content-Disposition: form-data; name="file"; filename="bonjour.txt"
+Content-Type: text/plain
+
+Bonjour DataShare
+--LIMITE--
+
+### 5. Voir ses fichiers (200)
+GET {{api}}/files?status=all
+Authorization: Bearer {{jwt}}
+
+### 6. Collez la fin du lien ici
+@lien = COLLER_ICI
+
+### 7. Voir les informations du lien, sans compte (200)
+GET {{api}}/links/{{lien}}
+
+### 8. Donner le mot de passe du fichier (200). Copiez « ticket ».
+POST {{api}}/links/{{lien}}/access
+Content-Type: application/json
+
+{ "password": "secret1" }
+
+### 9. Télécharger (200)
+@ticket = COLLER_ICI
+GET {{api}}/links/{{lien}}/content?ticket={{ticket}}
+
+### 10. Supprimer (204). Mettez l'« id » du fichier à la fin.
+DELETE {{api}}/files/COLLER_ID
+Authorization: Bearer {{jwt}}

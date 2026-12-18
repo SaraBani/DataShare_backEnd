@@ -1,0 +1,35 @@
+# PostgreSQL et Garage. L'API se lance à part, avec « dotnet run ».
+services:
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+      POSTGRES_DB: ${POSTGRES_DB:?}
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./database/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+      #init.sql : Au premier démarrage, PostgreSQL l'exécute pour créer les tables. :ro :  le conteneur peut lire le fichier, pas le modifie
+
+  garage:
+    image: dxflrs/garage:v2.6.0
+    # Crée au démarrage le nœud unique, la clé d'accès et le bucket
+    command: ["/garage", "server", "--single-node", "--default-bucket"]
+    environment:
+      GARAGE_RPC_SECRET: ${GARAGE_RPC_SECRET:?}
+      GARAGE_DEFAULT_ACCESS_KEY: ${S3_ACCESS_KEY:?}
+      GARAGE_DEFAULT_SECRET_KEY: ${S3_SECRET_KEY:?}
+      GARAGE_DEFAULT_BUCKET: ${S3_BUCKET:?}
+    ports:
+      - "127.0.0.1:3900:3900" # API S3, accessible depuis ce poste uniquement
+    volumes:
+      - ./garage.toml:/etc/garage.toml:ro
+      - garage-meta:/var/lib/garage/meta
+      - garage-data:/var/lib/garage/data
+
+volumes:
+  postgres-data:
+  garage-meta:
+  garage-data:

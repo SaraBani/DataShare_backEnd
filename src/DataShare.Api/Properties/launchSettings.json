@@ -1,0 +1,11 @@
+{
+  "profiles": {
+    "DataShare.Api": {
+      "commandName": "Project",
+      "applicationUrl": "http://localhost:5000",
+      "launchBrowser": true,
+      "launchUrl": "scalar",
+      "environmentVariables": { "ASPNETCORE_ENVIRONMENT": "Development" }
+    }
+  }
+}
