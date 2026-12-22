@@ -59,6 +59,9 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
 
             // Pas de purge automatique pendant les tests : elle a besoin de Garage.
             services.RemoveAll<IHostedService>();
+
+            // Chaque client de test a sa propre adresse IP (voir TestClients).
+            services.AddSingleton<IStartupFilter, TestClients.IpStartupFilter>();
         });
     }
 
