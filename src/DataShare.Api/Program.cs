@@ -16,6 +16,7 @@ builder.Services.AddOpenApi();
 
 var app = builder.Build();
 
+app.UseRequestMetrics();     // en premier : il voit le code final, même après une erreur
 app.UseExceptionHandler();
 app.UseRateLimiter();
 app.UseAuthentication();

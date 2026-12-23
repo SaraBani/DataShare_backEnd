@@ -1,6 +1,7 @@
 using System.Net;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc.Testing;
 
 namespace DataShare.Api.Tests;
 
@@ -14,7 +15,7 @@ public static class TestClients
     private static int _lastIp;
 
     /// <summary>Un client HTTP avec sa propre adresse IP.</summary>
-    public static HttpClient NewClient(this ApiFactory api)
+    public static HttpClient NewClient(this WebApplicationFactory<Program> api)
     {
         var client = api.CreateClient();
         var number = Interlocked.Increment(ref _lastIp);
