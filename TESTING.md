@@ -6,10 +6,10 @@ Ce document explique comment DataShare est testé : ce qui est testé, avec quel
 
 | Partie | Outil | Nombre de tests |
 |---|---|---|
-| Back-end | xUnit | 114 |
+| Back-end | xUnit | 116 |
 | Front-end, pages et composants | Vitest, Testing Library | 76 |
 | Front-end, dans le navigateur | Cypress, axe-core | 7 |
-| **Total** | | **197** |
+| **Total** | | **199** |
 
 Tous les tests passent.
 
@@ -19,7 +19,7 @@ Les tests suivent les couches du code. Plus une couche est proche des règles m�
 
 ```
             Cypress : le vrai navigateur, le vrai back        7
-          Api.Tests : les routes HTTP, une vraie base        43
+          Api.Tests : les routes HTTP, une vraie base        45
    Infrastructure.Tests : PostgreSQL, Garage, JWT            26
       Application.Tests : les actions, avec de faux services 16
         Domain.Tests : les règles, sans rien autour          29
@@ -46,7 +46,7 @@ Les tests n'utilisent ni le fichier `.env` ni la base de développement. Ils lan
 | `DataShare.Domain.Tests` | 29 | Durée de 1 à 7 jours et date de fin, extensions interdites, taille maximale de 1 Go, tags (doublons, longueur, nettoyage), email mis en minuscules, nom du fichier dans Garage différent du nom d'origine |
 | `DataShare.Application.Tests` | 16 | Inscription et connexion, mot de passe haché, même erreur pour un email inconnu et un mauvais mot de passe, envoi, mot de passe du fichier, ticket, liste, suppression, purge des fichiers expirés. Si la base échoue après l'envoi, le contenu est effacé de Garage |
 | `DataShare.Infrastructure.Tests` | 26 | Requêtes sur un vrai PostgreSQL (filtres par statut et par tag, recherche par lien), stockage dans un vrai Garage, JWT (signature, expiration, taille de la clé), tickets de téléchargement, hachage des mots de passe |
-| `DataShare.Api.Tests` | 43 | Chaque route, de la demande HTTP à la réponse : codes, champs renvoyés, format des erreurs, en-têtes du téléchargement |
+| `DataShare.Api.Tests` | 45 | Chaque route, de la demande HTTP à la réponse : codes, champs renvoyés, format des erreurs, en-têtes du téléchargement, journalisation des métriques |
 
 Dans `DataShare.Application.Tests`, la base et Garage sont remplacés par de faux services écrits à la main (`Fakes.cs`). Ces tests sont donc très rapides.
 
@@ -60,6 +60,7 @@ Ils démarrent la vraie API en mémoire avec `WebApplicationFactory`. La base es
 | `AuthTests.cs` | Inscription (201, 400, 409), connexion (token valable 3600 s), erreur identique pour un email inconnu et un mauvais mot de passe, token falsifié refusé |
 | `FilesTests.cs` | Envoi (201, 7 jours par défaut, tags, mot de passe haché), fichier interdit (415), trop gros (413), champs invalides (400), liste triée et filtrée, isolation entre utilisateurs, suppression (204, puis le lien donne 404) |
 | `LinksTests.cs` | Infos d'un lien sans compte, lien expiré (410), téléchargement en pièce jointe, mot de passe du fichier (bon, mauvais, vide), ticket absent ou faux (403), ticket d'un autre fichier refusé |
+| `MetricsTests.cs` | Chaque requête laisse une ligne de log avec la route, le code, la durée et les tailles, sans jamais écrire le lien de partage |
 
 Chaque client de test a sa propre adresse IP. Ainsi, la limite de 10 essais par minute ne bloque pas les tests entre eux.
 

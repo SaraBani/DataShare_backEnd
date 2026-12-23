@@ -106,8 +106,8 @@ Le script contient des **objectifs** (`thresholds`) : si l'un n'est pas atteint,
 | Élément | Valeur |
 |---|---|
 | Date | 23 décembre 2026 |
-| Ordinateur | Portable, Intel Core Ultra 5 135H, 16 Go de mémoire |
-| API | `dotnet run -c Release` (version optimisée) |
+| Ordinateur | Portable sur batterie, Intel Core Ultra 5 135H, 16 Go de mémoire |
+| API | `dotnet run -c Release` (version optimisée), avec la journalisation des métriques |
 | PostgreSQL et Garage | Dans Docker, sur le même ordinateur |
 | k6 | v2.4, dans Docker |
 
@@ -115,27 +115,46 @@ Tout tourne sur le même ordinateur : il n'y a pas le délai d'un vrai réseau. 
 
 ### Résultats
 
-Au total : **5 885 requêtes, 0 erreur**, 55 requêtes par seconde, 1,4 Go envoyés et 1,4 Go reçus.
+Au total : **6 055 requêtes, 0 erreur**, 57 requêtes par seconde.
 
 Le **p95** est le temps sous lequel se trouvent 95 % des requêtes. Il est plus parlant qu'une moyenne : il montre ce que vivent presque tous les utilisateurs, y compris les plus lents.
 
 | Action | Route | Objectif (p95) | Médiane | p95 | Résultat |
 |---|---|---|---|---|---|
-| Connexion | `POST /auth/login` | 1 s | 48 ms | 87 ms | ✅ |
-| Envoi de 1 Mo | `POST /files` | 1 s | 78 ms | 152 ms | ✅ |
-| Infos du lien | `GET /links/{token}` | 300 ms | 6 ms | 17 ms | ✅ |
-| Téléchargement de 1 Mo | `GET /links/{token}/content` | 500 ms | 170 ms | 296 ms | ✅ |
+| Connexion | `POST /auth/login` | 1 s | 47 ms | 85 ms | ✅ |
+| Envoi de 1 Mo | `POST /files` | 1 s | 63 ms | 166 ms | ✅ |
+| Infos du lien | `GET /links/{token}` | 300 ms | 5 ms | 16 ms | ✅ |
+| Téléchargement de 1 Mo | `GET /links/{token}/content` | 500 ms | 137 ms | 264 ms | ✅ |
 | Liste de mes fichiers | `GET /files` | 300 ms | 4 ms | 12 ms | ✅ |
-| Suppression | `DELETE /files/{id}` | 300 ms | 10 ms | 25 ms | ✅ |
+| Suppression | `DELETE /files/{id}` | 300 ms | 11 ms | 28 ms | ✅ |
 
-La connexion n'a que 5 mesures, à cause de la limite d'essais. Les autres actions en ont environ 1 170 chacune.
+La connexion n'a que 5 mesures, à cause de la limite d'essais. Les autres actions en ont environ 1 200 chacune.
 
 Gros fichiers (3 essais) :
 
 | Action | Objectif (max) | Mesuré | Débit |
 |---|---|---|---|
-| Envoi de 50 Mo | 10 s | 0,93 à 1,01 s | environ 50 Mo/s |
-| Téléchargement de 50 Mo | 10 s | 2,3 à 2,6 s | environ 20 Mo/s |
+| Envoi de 50 Mo | 10 s | 1,0 à 1,2 s | environ 45 Mo/s |
+| Téléchargement de 50 Mo | 10 s | 2,4 à 2,8 s | environ 20 Mo/s |
+
+### Les résultats varient d'une mesure à l'autre
+
+Le test a été lancé 6 fois le même jour, sur le même ordinateur :
+
+| Mesure | Configuration | Requêtes | Envoi 1 Mo (p95) | Téléchargement 1 Mo (p95) | Objectifs |
+|---|---|---|---|---|---|
+| 1 | Sans journalisation | 5 885 | 152 ms | 296 ms | ✅ |
+| 2 | Journalisation, format JSON | 3 330 | 1 490 ms | 2 610 ms | ❌ |
+| 3 | Journalisation active, lignes non écrites | 5 145 | 475 ms | 1 030 ms | ❌ |
+| 4 | Sans journalisation | 5 275 | 405 ms | 1 010 ms | ❌ |
+| 5 | Journalisation, format texte | 6 055 | 166 ms | 264 ms | ✅ |
+| 6 | Journalisation, format JSON | 5 750 | 219 ms | 373 ms | ✅ |
+
+Ce qu'on en tire :
+
+- **Le même code peut être 4 fois plus lent d'une mesure à l'autre.** Un portable sur batterie change la vitesse de son processeur selon sa température et sa charge. Les mesures 3 et 4, faites l'une après l'autre, montrent le même ralentissement, avec et sans journalisation.
+- **La journalisation ne ralentit pas l'API.** À conditions égales, les mesures 3 et 4 donnent presque les mêmes temps. La mesure 6 refait la mesure 2 : avec le même format JSON, tous les objectifs sont atteints.
+- **Pour comparer deux versions**, il faut les mesurer l'une après l'autre, sur un ordinateur branché, et garder la médiane de 3 essais. Une seule mesure ne suffit pas pour conclure.
 
 ### Analyse
 
@@ -174,4 +193,78 @@ Lancez-le avant de fusionner un changement qui touche aux routes, à la base ou 
 
 ## Suivi des métriques
 
-À compléter : journalisation des temps de réponse et de la taille des fichiers.
+### Ce que l'API écrit dans ses logs
+
+Pour chaque requête, l'API écrit une ligne avec la méthode, la route, le code de réponse, la durée, et la taille des données reçues et envoyées. Exemple pris pendant le test de charge, pour un fichier de 1 Mo :
+
+```
+info: DataShare.Metrics[0]
+      POST /api/v1/files -> 201 en 70.8 ms, reçu 1048943 octets, envoyé 350 octets
+info: DataShare.Metrics[0]
+      GET /api/v1/links/{token}/content -> 200 en 33.2 ms, reçu 0 octets, envoyé 1048576 octets
+info: DataShare.Metrics[0]
+      GET /api/v1/files -> 200 en 3.5 ms, reçu 0 octets, envoyé 699 octets
+info: DataShare.Metrics[0]
+      DELETE /api/v1/files/{fileId} -> 204 en 9.7 ms, reçu 0 octets, envoyé 0 octets
+```
+
+Le fichier fait 1 048 576 octets. À l'envoi, l'API reçoit 367 octets de plus : c'est l'enveloppe du formulaire.
+
+| Métrique | Ce qu'elle montre |
+|---|---|
+| Durée (`ElapsedMs`) | Le temps de réponse, du début de la requête jusqu'à la fin de la réponse |
+| Reçu (`RequestBytes`) | Pour un envoi : la taille du fichier, plus quelques centaines d'octets pour le formulaire |
+| Envoyé (`ResponseBytes`) | Pour un téléchargement : la taille exacte du fichier |
+| Code (`StatusCode`) | Les erreurs : 4xx pour une demande refusée, 429 pour la limite d'essais, 500 pour une panne |
+
+Le code est dans [src/DataShare.Api/Setup/RequestMetrics.cs](src/DataShare.Api/Setup/RequestMetrics.cs). C'est un *middleware* : un bout de code que chaque requête traverse.
+
+- Il est placé **en premier** dans `Program.cs`. Il voit donc le code final, même quand une erreur a été transformée en réponse 500, ou quand la limite d'essais a répondu 429.
+- Il écrit le **modèle** de la route (`/links/{token}`), jamais l'adresse réelle. Un lien de partage donne accès au fichier : il ne doit pas apparaître dans les logs. Un test le vérifie.
+- La taille d'une réponse JSON n'est pas connue à l'avance. Le middleware **compte les octets** au moment où ils sont écrits.
+
+Deux tests le vérifient, dans [MetricsTests.cs](tests/DataShare.Api.Tests/MetricsTests.cs) : un envoi et un téléchargement laissent la bonne ligne, avec les bonnes tailles, et sans le lien.
+
+### Lire les logs
+
+Les logs s'affichent dans la console de l'API. Pour les garder dans un fichier :
+
+```powershell
+dotnet run -c Release --project src/DataShare.Api > api.log
+```
+
+Pour les lire avec un outil (Grafana Loki, Elasticsearch, Seq…), il vaut mieux le format JSON : chaque valeur y a son propre champ.
+
+```powershell
+$env:Logging__Console__FormatterName = "json"
+dotnet run -c Release --project src/DataShare.Api
+```
+
+```json
+{"Category":"DataShare.Metrics","Message":"GET /api/v1/links/{token}/content -> 200 en 52.6 ms, ...",
+ "State":{"Method":"GET","Route":"api/v1/links/{token}/content","StatusCode":200,
+          "ElapsedMs":52.5593,"RequestBytes":0,"ResponseBytes":1048576}}
+```
+
+Pour ne plus écrire ces lignes, sans changer le code (les accolades sont nécessaires à cause du point dans le nom) :
+
+```powershell
+${env:Logging__LogLevel__DataShare.Metrics} = "Warning"
+```
+
+### Seuils d'alerte
+
+À surveiller une fois l'application en ligne. Les seuils reprennent les objectifs du test de charge :
+
+| Métrique | Alerte si | Cause probable |
+|---|---|---|
+| Durée de `GET /files` ou `GET /links/{token}` | p95 au-dessus de 300 ms | Base lente, index manquant |
+| Durée de `GET /links/{token}/content` pour 1 Mo | p95 au-dessus de 500 ms | Garage lent, réseau saturé |
+| Part des réponses 500 | Plus de 1 % | Panne de la base ou de Garage |
+| Nombre de réponses 429 | Forte hausse | Quelqu'un essaie des mots de passe en boucle |
+| Taille moyenne des fichiers envoyés | Forte hausse | Espace disque de Garage à prévoir |
+
+### Ce qu'on pourrait ajouter
+
+- **OpenTelemetry** : ASP.NET Core mesure déjà la durée des requêtes (`http.server.request.duration`). OpenTelemetry permettrait de l'envoyer vers Prometheus et de tracer des courbes dans Grafana, au lieu de lire les logs.
+- **La place utilisée dans Garage**, mesurée chaque jour par la tâche de suppression, pour voir l'espace disque grandir ou baisser.

@@ -100,7 +100,7 @@ Toutes les erreurs ont la même forme : `statusCode`, `code`, `message`, et `det
 | A05 Mauvaise configuration | Secrets dans `.env`, bases sur `127.0.0.1`, Scalar seulement en développement |
 | A06 Composants vulnérables | Vérification avec `dotnet list package --vulnerable` et `npm audit` (voir plus bas) |
 | A07 Authentification défaillante | Limite d'essais, même erreur pour email inconnu et mauvais mot de passe, token d'une heure |
-| A09 Journalisation insuffisante | Les erreurs imprévues sont dans les logs. À compléter avant une mise en ligne |
+| A09 Journalisation insuffisante | Chaque requête laisse une ligne de log (route, code, durée, tailles), sans jamais écrire le lien de partage. Les erreurs imprévues y sont aussi. Il manque encore des alertes automatiques (voir PERF.md) |
 
 ## Failles connues dans les dépendances
 
