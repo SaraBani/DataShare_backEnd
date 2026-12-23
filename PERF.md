@@ -90,7 +90,87 @@ Puis, dans Chrome ou Edge : ouvrir http://localhost:4173, appuyer sur `F12`, ong
 
 ## Back-end
 
-À compléter : test de charge et temps de réponse.
+### Le test de charge
+
+Le script [perf/load-test.js](perf/load-test.js) utilise [k6](https://k6.io). Il joue deux scénarios :
+
+1. **Usage normal**, pendant 1 minute 30. On monte jusqu'à **20 utilisateurs en même temps**, qui restent 1 minute. Chacun, en boucle : envoie un fichier de 1 Mo, lit les infos du lien, télécharge le fichier, liste ses fichiers, supprime le fichier, puis attend 1 seconde.
+2. **Gros fichier** : ensuite, un seul utilisateur envoie, télécharge puis supprime 3 fichiers de 50 Mo.
+
+Chaque fichier est supprimé à la fin de son tour : le test ne remplit pas la base. Il crée seulement 5 comptes `perf-...@example.com`. Pas plus, car la limite de 10 essais par minute bloquerait les inscriptions suivantes.
+
+Le script contient des **objectifs** (`thresholds`) : si l'un n'est pas atteint, k6 signale l'échec.
+
+### Conditions de la mesure
+
+| Élément | Valeur |
+|---|---|
+| Date | 23 décembre 2026 |
+| Ordinateur | Portable, Intel Core Ultra 5 135H, 16 Go de mémoire |
+| API | `dotnet run -c Release` (version optimisée) |
+| PostgreSQL et Garage | Dans Docker, sur le même ordinateur |
+| k6 | v2.4, dans Docker |
+
+Tout tourne sur le même ordinateur : il n'y a pas le délai d'un vrai réseau. En ligne, il faudrait ajouter le temps de trajet entre l'utilisateur et le serveur.
+
+### Résultats
+
+Au total : **5 885 requêtes, 0 erreur**, 55 requêtes par seconde, 1,4 Go envoyés et 1,4 Go reçus.
+
+Le **p95** est le temps sous lequel se trouvent 95 % des requêtes. Il est plus parlant qu'une moyenne : il montre ce que vivent presque tous les utilisateurs, y compris les plus lents.
+
+| Action | Route | Objectif (p95) | Médiane | p95 | Résultat |
+|---|---|---|---|---|---|
+| Connexion | `POST /auth/login` | 1 s | 48 ms | 87 ms | ✅ |
+| Envoi de 1 Mo | `POST /files` | 1 s | 78 ms | 152 ms | ✅ |
+| Infos du lien | `GET /links/{token}` | 300 ms | 6 ms | 17 ms | ✅ |
+| Téléchargement de 1 Mo | `GET /links/{token}/content` | 500 ms | 170 ms | 296 ms | ✅ |
+| Liste de mes fichiers | `GET /files` | 300 ms | 4 ms | 12 ms | ✅ |
+| Suppression | `DELETE /files/{id}` | 300 ms | 10 ms | 25 ms | ✅ |
+
+La connexion n'a que 5 mesures, à cause de la limite d'essais. Les autres actions en ont environ 1 170 chacune.
+
+Gros fichiers (3 essais) :
+
+| Action | Objectif (max) | Mesuré | Débit |
+|---|---|---|---|
+| Envoi de 50 Mo | 10 s | 0,93 à 1,01 s | environ 50 Mo/s |
+| Téléchargement de 50 Mo | 10 s | 2,3 à 2,6 s | environ 20 Mo/s |
+
+### Analyse
+
+- **Les lectures sont très rapides** (liste, infos du lien : moins de 20 ms pour 95 % des requêtes). Les colonnes recherchées ont un index dans `database/init.sql` : le lien (`token`, unique), et le couple propriétaire et date d'envoi (`user_id, created_at DESC`), qui donne la liste déjà triée.
+- **La connexion prend environ 50 ms, et c'est voulu.** Le hachage des mots de passe est lent exprès, pour qu'un attaquant qui volerait la base mette très longtemps à tester des mots de passe.
+- **Le téléchargement est plus lent que l'envoi.** L'API ne donne pas d'accès direct à Garage : elle lit le fichier dans Garage et le renvoie au navigateur. Le fichier fait donc deux trajets. C'est le prix de la sécurité : seule l'API a les clés, et elle contrôle le ticket et la date de fin à chaque téléchargement.
+- **Quelques requêtes isolées dépassent 2 s**, au tout début du test. C'est le démarrage à froid : .NET compile le code au premier appel, et les connexions à la base s'ouvrent. Elles n'apparaissent pas dans le p95.
+- **Un fichier de 1 Go** prendrait environ 20 secondes à envoyer et 50 secondes à télécharger, à ces débits. Ce cas n'a pas été mesuré.
+
+### Optimisations possibles
+
+| Piste | Gain | Contrepartie |
+|---|---|---|
+| Télécharger directement depuis Garage avec une adresse temporaire signée (URL pré-signée S3), créée par l'API après ses contrôles | Le fichier ne fait plus qu'un trajet : téléchargement plus rapide, API moins chargée | Garage doit être joignable depuis Internet. Les en-têtes `nosniff` et `no-store` doivent être réglés côté Garage |
+| Préparer l'API au démarrage (ReadyToRun, une requête de chauffe) | Plus de requête lente au début | Une compilation un peu plus longue |
+| Mettre en cache la liste des fichiers | Moins de requêtes à la base | Inutile aujourd'hui : la liste répond déjà en 12 ms |
+
+À cette charge, aucune optimisation n'est nécessaire. La première piste deviendrait utile avec beaucoup de gros téléchargements en même temps.
+
+### Refaire le test
+
+L'API doit être lancée en Release, avec PostgreSQL et Garage :
+
+```powershell
+# Fenêtre 1
+docker compose up -d
+dotnet run -c Release --project src/DataShare.Api
+
+# Fenêtre 2, à la racine du dépôt
+docker run --rm -v "${PWD}/perf:/perf" grafana/k6 run /perf/load-test.js
+```
+
+Le test dure environ 2 minutes. Pour viser une autre adresse, ajoutez `-e API_URL=http://...` après `docker run --rm`.
+
+Lancez-le avant de fusionner un changement qui touche aux routes, à la base ou au stockage, et comparez avec le tableau ci-dessus.
 
 ## Suivi des métriques
 
