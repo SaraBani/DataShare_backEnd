@@ -102,14 +102,16 @@ Toutes les erreurs ont la même forme : `statusCode`, `code`, `message`, et `det
 | A07 Authentification défaillante | Limite d'essais, même erreur pour email inconnu et mauvais mot de passe, token d'une heure |
 | A09 Journalisation insuffisante | Chaque requête laisse une ligne de log (route, code, durée, tailles), sans jamais écrire le lien de partage. Les erreurs imprévues y sont aussi. Il manque encore des alertes automatiques (voir PERF.md) |
 
-## Failles connues dans les dépendances
+## Failles dans les dépendances
 
-Dernière vérification : décembre 2026.
+Dernière vérification : 23 décembre 2026. **Aucune faille connue** dans le back ni dans le front.
 
-| Dépendance | Gravité | Où | Action |
+Les deux failles trouvées ce jour-là ont été corrigées. Le détail est dans MAINTENANCE.md.
+
+| Dépendance | Gravité | Où | Correction |
 |---|---|---|---|
-| `Microsoft.Bcl.Cryptography` 10.0.2 (NuGet) | Élevée | Dépendance indirecte du back | À mettre à jour (voir MAINTENANCE.md) |
-| `parse5`, par `jsdom` (npm) | Élevée | Front, **seulement pour les tests** | La correction demande une nouvelle version majeure de jsdom. Le code livré aux utilisateurs n'est pas touché : `npm audit --omit=dev` ne trouve aucune faille |
+| `Microsoft.Bcl.Cryptography` 10.0.2 (NuGet) | Élevée | Dépendance indirecte du back, par `JwtBearer` | Version 10.0.16 imposée dans `DataShare.Infrastructure.csproj` |
+| `parse5`, par `jsdom` 26 (npm) | Élevée | Front, seulement pour les tests | `jsdom` passé en version 31 |
 
 Pour vérifier :
 
@@ -136,7 +138,7 @@ npm audit --omit=dev   # seulement ce qui part chez l'utilisateur
 - [ ] Ajouter les en-têtes de sécurité du front : `Content-Security-Policy`, `Strict-Transport-Security`.
 - [ ] Garder les clés de Data Protection dans un endroit partagé, si plusieurs copies de l'API tournent. Sinon, un ticket créé par une copie serait refusé par une autre.
 - [ ] Mettre les secrets dans un coffre (variables du serveur ou gestionnaire de secrets), pas dans un fichier.
-- [ ] Corriger les failles des dépendances listées plus haut.
+- [ ] Vérifier une dernière fois les failles des dépendances (commandes ci-dessus).
 
 ## Signaler une faille
 
